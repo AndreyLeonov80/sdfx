@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SDFX Node Graph Viewer</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background: #1e1e1e;
+            color: #d4d4d4;
+        }
+
+        h1 {
+            color: #4ec9b0;
+            border-bottom: 2px solid #4ec9b0;
+            padding-bottom: 10px;
+        }
+
+        .controls {
+            margin-bottom: 20px;
+            padding: 15px;
+            background: #2d2d2d;
+            border-radius: 8px;
+        }
+
+        .controls textarea {
+            width: 100%;
+            height: 150px;
+            background: #1e1e1e;
+            color: #9cdcfe;
+            border: 1px solid #3c3c3c;
+            border-radius: 4px;
+            padding: 10px;
+            font-family: 'Consolas', 'Monaco', monospace;
+            font-size: 12px;
+            resize: vertical;
+        }
+
+        .controls button {
+            background: #0e639c;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-top: 10px;
+            font-size: 14px;
+        }
+
+        .controls button:hover {
+            background: #1177bb;
+        }
+
+        #graphCanvas {
+            border: 1px solid #3c3c3c;
+            border-radius: 8px;
+            background: #252526;
+            display: block;
+            margin-top: 20px;
+        }
+
+        .legend {
+            display: flex;
+            gap: 20px;
+            margin-top: 15px;
+            padding: 10px;
+            background: #2d2d2d;
+            border-radius: 8px;
+            font-size: 14px;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .legend-color {
+            width: 20px;
+            height: 20px;
+            border-radius: 4px;
+        }
+
+        .tooltip {
+            position: absolute;
+            background: #2d2d2d;
+            border: 1px solid #4ec9b0;
+            padding: 10px;
+            border-radius: 4px;
+            pointer-events: none;
+            display: none;
+            max-width: 300px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+        }
+
+        .tooltip h4 {
+            margin: 0 0 8px 0;
+            color: #4ec9b0;
+            font-size: 14px;
+        }
+
+        .tooltip p {
+            margin: 4px 0;
+            font-size: 12px;
+            color: #d4d4d4;
+        }
+
+        .tooltip .param {
+            color: #9cdcfe;
+        }
+
+        .info-panel {
+            margin-top: 20px;
+            padding: 15px;
+            background: #2d2d2d;
+            border-radius: 8px;
+            font-size: 13px;
+            line-height: 1.6;
+        }
+
+        .info-panel h3 {
+            margin-top: 0;
+            color: #4ec9b0;
+        }
+    </style>
+</head>
+<body>
+    <h1>🔷 SDFX Node Graph Viewer</h1>
+
+    <div class="controls">
+        <h3>Load Graph JSON</h3>
+        <textarea id="jsonInput" placeholder='Paste graph JSON here...'>{
+  "nodes": {
+    "gear": {
+      "id": "gear",
+      "type": "component",
+      "name": "gear",
+      "params": {
+        "NumberTeeth": {"name": "NumberTeeth", "type": "int", "value": 24},
+        "Module": {"name": "Module", "type": "float64", "value": 0.03125},
+        "PressureAngle": {"name": "PressureAngle", "type": "float64", "value": 20.0},
+        "RingWidth": {"name": "RingWidth", "type": "float64", "value": 0.05}
+      },
+      "inputs": [],
+      "outputs": []
+    },
+    "render_0": {
+      "id": "render_0",
+      "type": "render",
+      "name": "ToSTL",
+      "params": {
+        "filename": {"name": "filename", "type": "string", "value": "gear.stl"},
+        "resolution": {"name": "resolution", "type": "int", "value": 200}
+      },
+      "inputs": ["gear"],
+      "outputs": []
+    }
+  },
+  "rootNode": "render_0"
+}</textarea>
+        <button onclick="loadGraph()">Load Graph</button>
+    </div>
+
+    <div class="legend">
+        <div class="legend-item">
+            <div class="legend-color" style="background: #4ec9b0;"></div>
+            <span>Component</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-color" style="background: #ce9178;"></div>
+            <span>Parameter</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-color" style="background: #569cd6;"></div>
+            <span>Render</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-color" style="background: #c586c0;"></div>
+            <span>Transform</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-color" style="background: #b5cea8;"></div>
+            <span>Boolean</span>
+        </div>
+    </div>
+
+    <canvas id="graphCanvas" width="900" height="600"></canvas>
+
+    <div id="tooltip" class="tooltip"></div>
+
+    <div class="info-panel">
+        <h3>💡 How to Use</h3>
+        <ol>
+            <li>Run <code>nodeedit -parse examples/gears/main.go -json -pretty</code> to generate graph JSON</li>
+            <li>Copy the JSON output</li>
+            <li>Paste it into the text area above</li>
+            <li>Click "Load Graph" to visualize</li>
+            <li>Hover over nodes to see their parameters</li>
+            <li>Drag nodes to rearrange (basic interaction)</li>
+        </ol>
+        <h3>📊 What You're Seeing</h3>
+        <p>This visualization shows the component graph of a Go SDFX example. Each node represents a function or operation, and arrows show data flow. Parameter values can be viewed by hovering over nodes.</p>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('graphCanvas');
+        const ctx = canvas.getContext('2d');
+        const tooltip = document.getElementById('tooltip');
+
+        let graph = null;
+        let nodes = [];
+        let connections = [];
+        let draggingNode = null;
+        let offsetX, offsetY;
+
+        const NODE_WIDTH = 150;
+        const NODE_HEIGHT = 60;
+        const NODE_RADIUS = 8;
+
+        const COLORS = {
+            component: '#4ec9b0',
+            parameter: '#ce9178',
+            render: '#569cd6',
+            transform: '#c586c0',
+            boolean: '#b5cea8',
+            text: '#1e1e1e',
+            arrow: '#808080'
+        };
+
+        function loadGraph() {
+            try {
+                const jsonText = document.getElementById('jsonInput').value;
+                const data = JSON.parse(jsonText);
+
+                // Convert nodes object to array
+                nodes = [];
+                connections = [];
+
+                // Position nodes in a simple layout
+                let x = 50;
+                let y = 50;
+                const levelHeight = 100;
+                const levelWidth = 200;
+
+                const levelMap = {};
+                const levels = {};
+
+                // Calculate levels for each node
+                for (const [id, node] of Object.entries(data.nodes || {})) {
+                    levels[id] = 0;
+                    const visited = new Set();
+                    const calculateLevel = (nodeId, level) => {
+                        if (visited.has(nodeId)) return;
+                        visited.add(nodeId);
+                        const n = data.nodes[nodeId];
+                        if (n && n.inputs) {
+                            for (const inputId of n.inputs) {
+                                calculateLevel(inputId, level + 1);
+                            }
+                        }
+                        levels[nodeId] = Math.max(levels[nodeId], level);
+                    };
+                    calculateLevel(id, 0);
+                }
+
+                // Create nodes with calculated positions
+                for (const [id, node] of Object.entries(data.nodes || {})) {
+                    const level = levels[id];
+                    if (!levelMap[level]) levelMap[level] = [];
+                    levelMap[level].push(id);
+
+                    nodes.push({
+                        id: id,
+                        type: node.type || 'component',
+                        name: node.name || id,
+                        params: node.params || {},
+                        x: 50 + level * levelWidth,
+                        y: 50 + (levelMap[level].length - 1) * 100,
+                        width: NODE_WIDTH,
+                        height: NODE_HEIGHT
+                    });
+                }
+
+                // Create connections
+                for (const node of nodes) {
+                    const dataNode = data.nodes[node.id];
+                    if (dataNode && dataNode.inputs) {
+                        for (const inputId of dataNode.inputs) {
+                            connections.push({
+                                from: inputId,
+                                to: node.id
+                            });
+                        }
+                    }
+                }
+
+                drawGraph();
+                graph = data;
+            } catch (e) {
+                alert('Error parsing JSON: ' + e.message);
+            }
+        }
+
+        function drawGraph() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Draw connections
+            for (const conn of connections) {
+                const fromNode = nodes.find(n => n.id === conn.from);
+                const toNode = nodes.find(n => n.id === conn.to);
+
+                if (fromNode && toNode) {
+                    const fromX = fromNode.x + fromNode.width / 2;
+                    const fromY = fromNode.y + fromNode.height / 2;
+                    const toX = toNode.x + toNode.width / 2;
+                    const toY = toNode.y + toNode.height / 2;
+
+                    // Draw curved arrow
+                    ctx.beginPath();
+                    ctx.moveTo(fromX, fromY);
+
+                    const cp1X = (fromX + toX) / 2;
+                    const cp1Y = fromY;
+                    const cp2X = (fromX + toX) / 2;
+                    const cp2Y = toY;
+
+                    ctx.bezierCurveTo(cp1X, cp1Y, cp2X, cp2Y, toX, toY);
+
+                    ctx.strokeStyle = COLORS.arrow;
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+
+                    // Draw arrowhead
+                    const angle = Math.atan2(toY - cp2Y, toX - cp2X);
+                    const arrowSize = 8;
+
+                    ctx.beginPath();
+                    ctx.moveTo(toX, toY);
+                    ctx.lineTo(
+                        toX - arrowSize * Math.cos(angle - Math.PI / 6),
+                        toY - arrowSize * Math.sin(angle - Math.PI / 6)
+                    );
+                    ctx.lineTo(
+                        toX - arrowSize * Math.cos(angle + Math.PI / 6),
+                        toY - arrowSize * Math.sin(angle + Math.PI / 6)
+                    );
+                    ctx.closePath();
+                    ctx.fillStyle = COLORS.arrow;
+                    ctx.fill();
+                }
+            }
+
+            // Draw nodes
+            for (const node of nodes) {
+                // Node background
+                ctx.fillStyle = COLORS[node.type] || '#808080';
+                ctx.beginPath();
+                ctx.roundRect(node.x, node.y, node.width, node.height, NODE_RADIUS);
+                ctx.fill();
+
+                // Node border
+                ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+
+                // Node title
+                ctx.fillStyle = COLORS.text;
+                ctx.font = 'bold 12px Consolas, Monaco';
+                ctx.textAlign = 'center';
+                ctx.fillText(node.name, node.x + node.width / 2, node.y + 25);
+
+                // Node type
+                ctx.fillStyle = 'rgba(30,30,30,0.7)';
+                ctx.font = '10px Consolas, Monaco';
+                ctx.fillText(node.type, node.x + node.width / 2, node.y + 45);
+            }
+        }
+
+        function getNodeAtPoint(x, y) {
+            for (const node of nodes) {
+                if (x >= node.x && x <= node.x + node.width &&
+                    y >= node.y && y <= node.y + node.height) {
+                    return node;
+                }
+            }
+            return null;
+        }
+
+        function showTooltip(node, x, y) {
+            let html = `<h4>${node.name} <small>(${node.type})</small></h4>`;
+
+            if (Object.keys(node.params).length > 0) {
+                html += '<p><strong>Parameters:</strong></p>';
+                for (const [key, param] of Object.entries(node.params)) {
+                    html += `<p><span class="param">${key}</span>: ${param.value} <small>(${param.type})</small></p>`;
+                }
+            } else {
+                html += '<p>No parameters</p>';
+            }
+
+            tooltip.innerHTML = html;
+            tooltip.style.display = 'block';
+            tooltip.style.left = (x + 15) + 'px';
+            tooltip.style.top = (y + 15) + 'px';
+        }
+
+        function hideTooltip() {
+            tooltip.style.display = 'none';
+        }
+
+        canvas.addEventListener('mousedown', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+
+            draggingNode = getNodeAtPoint(x, y);
+            if (draggingNode) {
+                offsetX = x - draggingNode.x;
+                offsetY = y - draggingNode.y;
+            }
+        });
+
+        canvas.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+
+            if (draggingNode) {
+                draggingNode.x = x - offsetX;
+                draggingNode.y = y - offsetY;
+                drawGraph();
+            } else {
+                const node = getNodeAtPoint(x, y);
+                if (node) {
+                    canvas.style.cursor = 'pointer';
+                    showTooltip(node, e.clientX, e.clientY);
+                } else {
+                    canvas.style.cursor = 'default';
+                    hideTooltip();
+                }
+            }
+        });
+
+        canvas.addEventListener('mouseup', () => {
+            draggingNode = null;
+        });
+
+        canvas.addEventListener('mouseleave', () => {
+            hideTooltip();
+        });
+
+        // Load initial graph
+        loadGraph();
+    </script>
+</body>
+</html>
